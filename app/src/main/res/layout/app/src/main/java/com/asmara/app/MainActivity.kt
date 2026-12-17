@@ -59,7 +59,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tvReply = findViewById(R.id.tvReply)
         btnSpeak = findViewById(R.id.btnSpeak)
 
-        tts = TextToSpeech(this, this)
+        try {
+            tts = TextToSpeech(this, this)
+        } catch (e: Exception) {
+            ttsReady = false
+        }
 
         btnSpeak.setOnClickListener {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -86,7 +90,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Asmara ko command dein...")
         }
-        speechLauncher.launch(intent)
+        try {
+            speechLauncher.launch(intent)
+        } catch (e: Exception) {
+            respond("Is device par voice recognition available nahi hai.")
+        }
     }
 
     private fun handleCommand(rawText: String) {
@@ -140,15 +148,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         return if (level >= 0 && scale > 0) (level * 100) / scale else 0
     }
 
+    private fun safeStartActivity(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun openYouTubeSearch(query: String) {
         if (query.isBlank()) {
             val ytIntent = packageManager.getLaunchIntentForPackage("com.google.android.youtube")
-            if (ytIntent != null) {
-                startActivity(ytIntent)
+            if (ytIntent != null && safeStartActivity(ytIntent)) {
                 respond("YouTube khol rahi hoon.")
-            } else {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
+            } else if (safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))) {
                 respond("Browser mein YouTube khol rahi hoon.")
+            } else {
+                respond("YouTube ya browser open nahi ho saka.")
             }
             return
         }
@@ -158,13 +175,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             putExtra(SearchManager.QUERY, query)
         }
 
-        try {
-            startActivity(searchIntent)
+        if (safeStartActivity(searchIntent)) {
             respond("YouTube par $query search kar rahi hoon.")
-        } catch (e: Exception) {
+        } else {
             val url = "https://www.youtube.com/results?search_query=" + Uri.encode(query)
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            respond("YouTube par $query search kar rahi hoon.")
+            if (safeStartActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
+                respond("YouTube par $query search kar rahi hoon.")
+            } else {
+                respond("YouTube search open nahi ho saka.")
+            }
         }
     }
 
@@ -187,8 +206,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val matchedAliasPkg = aliases.entries.firstOrNull { spokenApp.contains(it.key) }?.value
         if (matchedAliasPkg != null) {
             val intent = packageManager.getLaunchIntentForPackage(matchedAliasPkg)
-            if (intent != null) {
-                startActivity(intent)
+            if (intent != null && safeStartActivity(intent)) {
                 respond("$spokenApp khol rahi hoon.")
                 return
             }
@@ -197,7 +215,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
-        val resolveList = packageManager.queryIntentActivities(mainIntent, 0)
+        val resolveList = try {
+            packageManager.queryIntentActivities(mainIntent, 0)
+        } catch (e: Exception) {
+            emptyList()
+        }
+
         val matchedApp = resolveList.firstOrNull { info ->
             val label = info.loadLabel(packageManager).toString().lowercase(Locale.ROOT)
             label.contains(spokenApp) || spokenApp.contains(label)
@@ -205,8 +228,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (matchedApp != null) {
             val launchIntent = packageManager.getLaunchIntentForPackage(matchedApp.activityInfo.packageName)
-            if (launchIntent != null) {
-                startActivity(launchIntent)
+            if (launchIntent != null && safeStartActivity(launchIntent)) {
                 respond("${matchedApp.loadLabel(packageManager)} khol rahi hoon.")
                 return
             }
@@ -219,13 +241,21 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tvReply.text = message
         tvStatus.text = "Mic dabao aur command bolo"
         if (ttsReady) {
-            tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "asmara_utterance")
+            try {
+                tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "asmara_utterance")
+            } catch (e: Exception) {
+                // Ignore TTS speak errors
+            }
         }
     }
 
     override fun onDestroy() {
-        tts?.stop()
-        tts?.shutdown()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (e: Exception) {
+            // Ignore cleanup errors
+        }
         super.onDestroy()
     }
 }
